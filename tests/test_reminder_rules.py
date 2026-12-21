@@ -1,8 +1,8 @@
 """Offline tests with fictitious vessels only; never contacts Render or customers."""
 import unittest
-from datetime import date,timedelta
-from zoneinfo import ZoneInfo
-from datetime import datetime
+from calendar import monthrange
+from contextlib import closing
+from datetime import date, timedelta
 
 import app
 
@@ -16,8 +16,17 @@ class ReminderTests(unittest.TestCase):
     def planned(self, offset):
         return app.planned_alerts_for_day(self.today + timedelta(days=offset))["items"]
 
+    def planned_one_month_before(self, declaration):
+        with closing(app.conn()) as connection:
+            expiry = date.fromisoformat(connection.execute(
+                "SELECT expiry_date FROM vessels WHERE declaration=?", (declaration,)
+            ).fetchone()["expiry_date"])
+        year, month = (expiry.year - 1, 12) if expiry.month == 1 else (expiry.year, expiry.month - 1)
+        day = min(expiry.day, monthrange(year, month)[1])
+        return app.planned_alerts_for_day(date(year, month, day))["items"]
+
     def test_30_day_notice(self):
-        items=self.planned(0)
+        items = self.planned_one_month_before("ST-DEMO-002")
         self.assertTrue(any(i["declaration"]=="ST-DEMO-002" and
                             i["days_before"]==30 and
                             i["category"]=="vencimiento" for i in items))
@@ -33,7 +42,7 @@ class ReminderTests(unittest.TestCase):
                             i["days_before"]==1 for i in items))
 
     def test_longer_expiry_30_day_notice(self):
-        items=self.planned(20)
+        items = self.planned_one_month_before("ST-DEMO-003")
         self.assertTrue(any(i["declaration"]=="ST-DEMO-003" and
                             i["days_before"]==30 for i in items))
 
